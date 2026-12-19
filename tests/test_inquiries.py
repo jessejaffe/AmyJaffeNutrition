@@ -77,18 +77,26 @@ class InquiryTests(unittest.TestCase):
                     self.assertIn(f"{label}: {value}", inquiry["text"])
                 self.assertNotIn("html", inquiry)
                 self.assertNotIn("attachments", inquiry)
+                self.assertNotIn("headers", inquiry)
+                self.assertRegex(confirmation.pop("headers")["X-Entity-Ref-ID"], r"^[0-9a-f]{64}$")
                 html = confirmation.pop("html")
                 logo, = confirmation.pop("attachments")
                 self.assertEqual(logo["content_type"], "image/png")
                 self.assertTrue(base64.b64decode(logo["content"]).startswith(b"\x89PNG\r\n\x1a\n"))
                 self.assertIn(f'src="cid:{logo["content_id"]}"', html)
-                self.assertIn('alt="Amy Jaffe Nutrition"', html)
+                self.assertIn('width="38" height="38" alt=""', html)
+                self.assertIn(">Amy Jaffe Nutrition</span>", html)
+                self.assertNotIn("bgcolor", html)
+                self.assertNotIn("display:none", html)
+                self.assertLess(html.index("Hi Website,"), html.index("Warmly,"))
+                self.assertLess(html.index("Warmly,"), html.index("<img"))
                 self.assertIn("Hi Website,", html)
                 self.assertIn('href="tel:+13055866053"', html)
                 self.assertIn("MS, RD, LD", html)
                 self.assertIn('href="https://www.amyjaffenutrition.com/testimonials/#google-reviews"', html)
                 for paragraph in body.split("\n\n"):
-                    self.assertIn(paragraph, unescape(html))
+                    self.assertEqual(unescape(html).count(paragraph), 1)
+                    self.assertLess(unescape(html).index(paragraph), html.index("Warmly,"))
                 for private in [*details.values(), "attacker@example.com", CONTACT["email"]]:
                     self.assertNotIn(private, html)
                 self.assertEqual(confirmation, {
@@ -100,6 +108,24 @@ class InquiryTests(unittest.TestCase):
                              "305-586-6053\nhttps://www.amyjaffenutrition.com/\n\n"
                              "Read Google Reviews: https://www.amyjaffenutrition.com/testimonials/#google-reviews\n"),
                 })
+
+    @patch("server.inquiry_server.HTTPSConnection")
+    def test_gmail_reference_is_unique_per_submission_and_stable_on_retry(self, connection_factory):
+        connection = connection_factory.return_value
+        response = connection.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"id":"b5a8c019-09cb-4556-84c7-a61f68ca3b68"}'
+        self.delivery.side_effect = lambda *args: InquiryServer.deliver(self.service, *args)
+        fields = CONTACT | {"Support request": "Test only"}
+        first = "1795625280000-b5a8c019-09cb-4556-84c7-a61f68ca3b68"
+        second = "1795625280001-7943b612-228d-491f-aba5-2b6206fbe552"
+        for submission in [first, first, second]:
+            self.assertEqual(self.post(GENERAL, fields | {"_submission": submission})[0], 303)
+        messages = [json.loads(call.kwargs["body"]) for call in connection.request.call_args_list]
+        original, retry, separate = [m for m in messages if "html" in m]
+        self.assertEqual(original, retry)
+        self.assertEqual(original["subject"], separate["subject"])
+        self.assertNotEqual(original["headers"]["X-Entity-Ref-ID"], separate["headers"]["X-Entity-Ref-ID"])
 
     def test_confirmation_personalizes_only_safe_names(self):
         for name, greeting in ((" Zoë-Anne ", "Zoë-Anne"), ("Pat\nGo to example.org", "there"),

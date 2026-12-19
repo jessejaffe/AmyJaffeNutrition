@@ -1,6 +1,7 @@
 """Receive the public website forms behind the Nginx reverse proxy."""
 
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -131,7 +132,6 @@ def confirmation_email(form: InquiryForm, first_name: str, visitor: Address) -> 
     )
     html = CONFIRMATION_TEMPLATE.substitute(
         subject=escape(form.confirmation_subject), name=escape(name), paragraphs=paragraphs,
-        preview=escape(form.confirmation_body.split("\n\n")[0]),
         site=SITE_ORIGIN, reviews=REVIEWS_URL,
     )
     message.add_alternative(html, subtype="html")
@@ -155,6 +155,9 @@ class InquiryServer(ThreadingHTTPServer):
         }
         html = message.get_body(preferencelist=("html",))
         if html is not None:
+            # Keep repeat confirmations in separate Gmail conversations. Use
+            # the same opaque value for retries so Resend can deduplicate them.
+            data["headers"] = {"X-Entity-Ref-ID": hashlib.sha256(submission.encode()).hexdigest()}
             data["html"] = html.get_content()
             data["attachments"] = [{
                 "filename": "amy-jaffe-logo.png", "content_type": "image/png",
