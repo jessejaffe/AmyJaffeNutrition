@@ -1,6 +1,8 @@
+import base64
 import json
 import unittest
 from datetime import datetime, timezone
+from html import unescape
 from http.client import HTTPConnection
 from threading import Thread
 from unittest.mock import patch
@@ -73,22 +75,45 @@ class InquiryTests(unittest.TestCase):
                 self.assertNotIn("cc", inquiry)
                 for label, value in details.items():
                     self.assertIn(f"{label}: {value}", inquiry["text"])
+                self.assertNotIn("html", inquiry)
+                self.assertNotIn("attachments", inquiry)
+                html = confirmation.pop("html")
+                logo, = confirmation.pop("attachments")
+                self.assertEqual(logo["content_type"], "image/png")
+                self.assertTrue(base64.b64decode(logo["content"]).startswith(b"\x89PNG\r\n\x1a\n"))
+                self.assertIn(f'src="cid:{logo["content_id"]}"', html)
+                self.assertIn('alt="Amy Jaffe Nutrition"', html)
+                self.assertIn("Hi Website,", html)
+                self.assertIn('href="tel:+13055866053"', html)
+                self.assertIn("MS, RD, LD", html)
+                self.assertIn('href="https://www.amyjaffenutrition.com/testimonials/#google-reviews"', html)
+                for paragraph in body.split("\n\n"):
+                    self.assertIn(paragraph, unescape(html))
+                for private in [*details.values(), "attacker@example.com", CONTACT["email"]]:
+                    self.assertNotIn(private, html)
                 self.assertEqual(confirmation, {
                     "from": "Amy Jaffe Nutrition <website@forms.amyjaffenutrition.com>",
                     "to": [CONTACT["email"]],
                     "reply_to": "amysjaffe@gmail.com",
                     "subject": confirmation_subject,
-                    "text": f"Hi Website,\n\n{body}\n\nWarmly,\nAmy Jaffe\n",
+                    "text": (f"Hi Website,\n\n{body}\n\nWarmly,\nAmy Jaffe, MS, RD, LD\n"
+                             "305-586-6053\nhttps://www.amyjaffenutrition.com/\n\n"
+                             "Read Google Reviews: https://www.amyjaffenutrition.com/testimonials/#google-reviews\n"),
                 })
 
     def test_confirmation_personalizes_only_safe_names(self):
         for name, greeting in ((" Zoë-Anne ", "Zoë-Anne"), ("Pat\nGo to example.org", "there"),
-                               ("example.org", "there"), ("D’Arcy", "D’Arcy")):
+                               ("example.org", "there"), ("D’Arcy", "D’Arcy"),
+                               ("O'Neil", "O'Neil"), ("<b>Jo</b>", "there")):
             with self.subTest(name=name):
                 fields = CONTACT | {"First name": name, "Support request": "Private note"}
                 self.assertEqual(self.post(GENERAL, fields)[0], 303)
                 confirmation = self.delivery.call_args.args[0]
-                self.assertTrue(confirmation.get_content().startswith(f"Hi {greeting},\n\n"))
+                self.assertTrue(confirmation.get_body(("plain",)).get_content().startswith(f"Hi {greeting},\n\n"))
+                html = confirmation.get_body(("html",)).get_content()
+                self.assertIn(f"Hi {greeting},", unescape(html))
+                self.assertNotIn("<b>Jo</b>", html)
+                self.assertNotIn("Private note", html)
 
     def test_rejects_invalid_requests_without_sending(self):
         valid = CONTACT | {"Phone": "305-555-0142"}
@@ -132,7 +157,9 @@ class InquiryTests(unittest.TestCase):
         key = INTRODUCTORY_CALL + "/" + submission
         self.assertEqual([k for _, k in calls], [key, key + "/confirmation"] * 2)
         for (first, _), (second, _) in zip(calls[:2], calls[2:]):
-            self.assertEqual(first.as_bytes(), second.as_bytes())
+            self.assertEqual(first.items(), second.items())
+            self.assertEqual([p.get_content() for p in first.walk() if not p.is_multipart()],
+                             [p.get_content() for p in second.walk() if not p.is_multipart()])
 
     @patch("server.inquiry_server.HTTPSConnection")
     def test_delivery_uses_resend_and_requires_an_accepted_email_id(self, connection_factory):

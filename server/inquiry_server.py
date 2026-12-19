@@ -1,5 +1,6 @@
 """Receive the public website forms behind the Nginx reverse proxy."""
 
+import base64
 import json
 import logging
 import os
@@ -13,12 +14,17 @@ from html import escape
 from http import HTTPStatus
 from http.client import HTTPSConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from string import Template
 from urllib.parse import parse_qsl, urlsplit
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 
 SITE_ORIGIN = "https://www.amyjaffenutrition.com"
+REVIEWS_URL = f"{SITE_ORIGIN}/testimonials/#google-reviews"
+CONFIRMATION_TEMPLATE = Template(Path(__file__).with_name("confirmation.html").read_text(encoding="utf-8"))
+LOGO = base64.b64encode(Path(__file__).with_name("amy-jaffe-logo.png").read_bytes()).decode("ascii")
 INQUIRY_SENDER = "website@forms.amyjaffenutrition.com"
 INQUIRY_RECIPIENT = "amysjaffe@gmail.com"
 EASTERN = ZoneInfo("America/New_York")
@@ -115,7 +121,20 @@ def confirmation_email(form: InquiryForm, first_name: str, visitor: Address) -> 
     message["To"] = visitor
     message["Reply-To"] = INQUIRY_RECIPIENT
     message["Subject"] = form.confirmation_subject
-    message.set_content(f"Hi {name},\n\n{form.confirmation_body}\n\nWarmly,\nAmy Jaffe")
+    message.set_content(
+        f"Hi {name},\n\n{form.confirmation_body}\n\nWarmly,\nAmy Jaffe, MS, RD, LD\n"
+        f"305-586-6053\n{SITE_ORIGIN}/\n\nRead Google Reviews: {REVIEWS_URL}"
+    )
+    paragraphs = "".join(
+        f'<p style="margin:0 0 16px">{escape(part)}</p>'
+        for part in form.confirmation_body.split("\n\n")
+    )
+    html = CONFIRMATION_TEMPLATE.substitute(
+        subject=escape(form.confirmation_subject), name=escape(name), paragraphs=paragraphs,
+        preview=escape(form.confirmation_body.split("\n\n")[0]),
+        site=SITE_ORIGIN, reviews=REVIEWS_URL,
+    )
+    message.add_alternative(html, subtype="html")
     return message
 
 
@@ -127,13 +146,21 @@ class InquiryServer(ThreadingHTTPServer):
         super().__init__(address, InquiryHandler)
 
     def deliver(self, message: EmailMessage, submission: str) -> str:
-        payload = json.dumps({
+        data = {
             "from": str(message["From"]),
             "to": [str(message["To"])],
             "reply_to": str(message["Reply-To"]),
             "subject": str(message["Subject"]),
-            "text": message.get_content(),
-        }).encode("utf-8")
+            "text": message.get_body(preferencelist=("plain",)).get_content(),
+        }
+        html = message.get_body(preferencelist=("html",))
+        if html is not None:
+            data["html"] = html.get_content()
+            data["attachments"] = [{
+                "filename": "amy-jaffe-logo.png", "content_type": "image/png",
+                "content_id": "amy-jaffe-logo", "content": LOGO,
+            }]
+        payload = json.dumps(data).encode("utf-8")
         connection = HTTPSConnection("api.resend.com", timeout=5)
         try:
             connection.request("POST", "/emails", body=payload, headers={

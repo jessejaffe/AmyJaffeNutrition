@@ -72,7 +72,9 @@ rollback until a separately authorized cleanup.
 
 - `server/inquiry_server.py` runs through `amy-jaffe-inquiries.service` from
   `/opt/amy-jaffe-inquiries`. Deploy and restart only that unit for changes to
-  email processing. Store the Resend sending key in the root-only environment
+  email processing. Include `server/confirmation.html` and `server/amy-jaffe-logo.png`
+  alongside the Python file in every inquiry release. Both assets are loaded at startup.
+  Store the Resend sending key in the root-only environment
   file `/etc/amy-jaffe-inquiries.env`. Use a key scoped to the verified
   `forms.amyjaffenutrition.com` sending domain.
 - Deploy the static site when form markup changes. If form routes also change,
