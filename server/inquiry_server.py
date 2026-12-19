@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from email.headerregistry import Address
@@ -34,6 +35,8 @@ class InquiryForm:
     label: str
     return_path: str
     fields: tuple[tuple[str, int, bool], ...]
+    confirmation_subject: str
+    confirmation_body: str
 
 
 CONTACT_FIELDS = (("First name", 100, True), ("Last name", 100, True), ("email", 254, True))
@@ -43,12 +46,18 @@ FORMS = {
         "General homepage inquiry",
         "/#contact",
         CONTACT_FIELDS + (("Support request", 2000, True),),
+        "Thank you for reaching out",
+        "Thank you for reaching out! I've received your message and will be in touch soon. "
+        "I look forward to learning more about how I can support you.",
     ),
     "/api/inquiries/introductory-call": InquiryForm(
         "Website inquiry - Free introductory call",
         "Free introductory call request",
         "/free-introductory-call/#request",
         CONTACT_FIELDS + (("Phone", 60, True), ("Short note", 2000, False)),
+        "Your free introductory call request",
+        "Thank you for requesting a free introductory call! I'll be in touch soon to arrange "
+        "a convenient time for us to connect.\n\nI look forward to speaking with you!",
     ),
 }
 
@@ -90,6 +99,23 @@ def inquiry_email(
     message["Reply-To"] = Address(addr_spec=reply_to)
     message["Subject"] = form.subject
     message.set_content("\n".join(details))
+    return message
+
+
+def confirmation_email(form: InquiryForm, first_name: str, visitor: Address) -> EmailMessage:
+    # Keep links and arbitrary lines of user-supplied text out of outgoing mail.
+    name = first_name.strip()
+    if not any(c.isalpha() for c in name) or not all(
+        c.isalpha() or unicodedata.category(c).startswith("M") or c in " -'’" for c in name
+    ):
+        name = "there"
+
+    message = EmailMessage()
+    message["From"] = Address("Amy Jaffe Nutrition", addr_spec=INQUIRY_SENDER)
+    message["To"] = visitor
+    message["Reply-To"] = INQUIRY_RECIPIENT
+    message["Subject"] = form.confirmation_subject
+    message.set_content(f"Hi {name},\n\n{form.confirmation_body}\n\nWarmly,\nAmy Jaffe")
     return message
 
 
@@ -189,6 +215,15 @@ class InquiryHandler(BaseHTTPRequestHandler):
             return
 
         LOGGER.info("Resend accepted %s %s", self.path, email_id)
+        # Amy's notification is already accepted. A failed confirmation must
+        # never prompt the visitor to submit the same inquiry again.
+        confirmation = confirmation_email(form, fields["First name"], message["Reply-To"].addresses[0])
+        try:
+            confirmation_id = self.server.deliver(confirmation, f"{self.path}/{submission}/confirmation")
+        except OSError as error:
+            LOGGER.warning("Confirmation failed for %s (%s)", self.path, type(error).__name__)
+        else:
+            LOGGER.info("Resend accepted confirmation for %s %s", self.path, confirmation_id)
         self.success()
 
     def success(self):

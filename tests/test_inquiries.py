@@ -40,24 +40,55 @@ class InquiryTests(unittest.TestCase):
         finally:
             connection.close()
 
-    def test_both_form_routes_email_amy_and_redirect(self):
+    @patch("server.inquiry_server.HTTPSConnection")
+    def test_both_form_routes_send_separate_messages_with_correct_reply_addresses(self, connection_factory):
+        connection = connection_factory.return_value
+        response = connection.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"id":"b5a8c019-09cb-4556-84c7-a61f68ca3b68"}'
+        self.delivery.side_effect = lambda *args: InquiryServer.deliver(self.service, *args)
         cases = (
-            (GENERAL, {"Support request": "A general inquiry"}, "General homepage form", "Support request"),
-            (INTRODUCTORY_CALL, {"Phone": "305-555-0142", "Short note": "Test only"}, "Free introductory call", "Phone"),
+            (GENERAL, {"Support request": "A general inquiry"}, "General homepage form",
+             "Thank you for reaching out",
+             "Thank you for reaching out! I've received your message and will be in touch soon. "
+             "I look forward to learning more about how I can support you."),
+            (INTRODUCTORY_CALL, {"Phone": "305-555-0142", "Short note": "Test only"}, "Free introductory call",
+             "Your free introductory call request",
+             "Thank you for requesting a free introductory call! I'll be in touch soon to arrange "
+             "a convenient time for us to connect.\n\nI look forward to speaking with you!"),
         )
-        for route, details, subject, field_label in cases:
+        for route, details, subject, confirmation_subject, body in cases:
             with self.subTest(route=route):
-                status, location, _ = self.post(route, CONTACT | details | {"_cc": "attacker@example.com"})
+                connection.request.reset_mock()
+                fields = CONTACT | details | {"_cc": "attacker@example.com", "reply_to": "attacker@example.com"}
+                status, location, _ = self.post(route, fields)
                 self.assertEqual((status, location), (303, THANKS_PATH))
-                (email, submission), _ = self.delivery.call_args
-                self.assertEqual(email["To"], "amysjaffe@gmail.com")
-                self.assertIn("website@forms.amyjaffenutrition.com", email["From"])
-                self.assertTrue(submission.startswith(route + "/"))
-                self.assertEqual(email["Reply-To"], CONTACT["email"])
-                self.assertEqual(email["Subject"], "Website inquiry - " + subject)
-                self.assertNotIn("Cc", email)
-                self.assertIn(field_label + ":", email.get_content())
-        self.assertEqual(self.delivery.call_count, 2)
+                inquiry, confirmation = [
+                    json.loads(call.kwargs["body"]) for call in connection.request.call_args_list
+                ]
+                self.assertEqual(inquiry["to"], ["amysjaffe@gmail.com"])
+                self.assertIn("website@forms.amyjaffenutrition.com", inquiry["from"])
+                self.assertEqual(inquiry["reply_to"], CONTACT["email"])
+                self.assertEqual(inquiry["subject"], "Website inquiry - " + subject)
+                self.assertNotIn("cc", inquiry)
+                for label, value in details.items():
+                    self.assertIn(f"{label}: {value}", inquiry["text"])
+                self.assertEqual(confirmation, {
+                    "from": "Amy Jaffe Nutrition <website@forms.amyjaffenutrition.com>",
+                    "to": [CONTACT["email"]],
+                    "reply_to": "amysjaffe@gmail.com",
+                    "subject": confirmation_subject,
+                    "text": f"Hi Website,\n\n{body}\n\nWarmly,\nAmy Jaffe\n",
+                })
+
+    def test_confirmation_personalizes_only_safe_names(self):
+        for name, greeting in ((" Zoë-Anne ", "Zoë-Anne"), ("Pat\nGo to example.org", "there"),
+                               ("example.org", "there"), ("D’Arcy", "D’Arcy")):
+            with self.subTest(name=name):
+                fields = CONTACT | {"First name": name, "Support request": "Private note"}
+                self.assertEqual(self.post(GENERAL, fields)[0], 303)
+                confirmation = self.delivery.call_args.args[0]
+                self.assertTrue(confirmation.get_content().startswith(f"Hi {greeting},\n\n"))
 
     def test_rejects_invalid_requests_without_sending(self):
         valid = CONTACT | {"Phone": "305-555-0142"}
@@ -76,6 +107,18 @@ class InquiryTests(unittest.TestCase):
             )
         self.assertEqual((status, location), (502, None))
         self.assertIn("Please try again", json.loads(body)["message"])
+        self.delivery.assert_called_once()
+
+    def test_failed_confirmation_does_not_ask_visitor_to_resubmit(self):
+        self.delivery.side_effect = ["b5a8c019-09cb-4556-84c7-a61f68ca3b68", OSError("failed")]
+        with self.assertLogs("inquiries", level="WARNING") as logs:
+            status, _, body = self.post(GENERAL, CONTACT | {"Support request": "Private note"},
+                                        accept="application/json")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["message"], "Thank you. Your request was sent.")
+        self.assertIn("Confirmation failed", logs.output[0])
+        self.assertNotIn(CONTACT["email"], logs.output[0])
+        self.assertNotIn("Private note", logs.output[0])
 
     def test_ajax_retry_reuses_the_same_idempotency_key_and_message(self):
         submission = "1795625280000-b5a8c019-09cb-4556-84c7-a61f68ca3b68"
@@ -84,10 +127,12 @@ class InquiryTests(unittest.TestCase):
             status, location, body = self.post(INTRODUCTORY_CALL, fields, accept="application/json")
             self.assertEqual((status, location), (200, None))
             self.assertEqual(json.loads(body)["message"], "Thank you. Your request was sent.")
-        (first, key), (second, repeated_key) = [call.args for call in self.delivery.call_args_list]
-        self.assertEqual(key, INTRODUCTORY_CALL + "/" + submission)
-        self.assertEqual(repeated_key, key)
-        self.assertEqual(first.get_content(), second.get_content())
+        calls = [call.args for call in self.delivery.call_args_list]
+        self.assertEqual(len(calls), 4)
+        key = INTRODUCTORY_CALL + "/" + submission
+        self.assertEqual([k for _, k in calls], [key, key + "/confirmation"] * 2)
+        for (first, _), (second, _) in zip(calls[:2], calls[2:]):
+            self.assertEqual(first.as_bytes(), second.as_bytes())
 
     @patch("server.inquiry_server.HTTPSConnection")
     def test_delivery_uses_resend_and_requires_an_accepted_email_id(self, connection_factory):
