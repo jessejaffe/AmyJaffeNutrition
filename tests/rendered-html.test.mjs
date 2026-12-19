@@ -42,6 +42,25 @@ function assertFooterSitemap(html, pathPrefix) {
   assert.match(html, /aria-label="Instagram"[\s\S]*?aria-label="Facebook"[\s\S]*?aria-label="LinkedIn"/i);
 }
 
+test("every public header links its five-star rating to the Google Reviews section", async () => {
+  const paths = ["/", "/testimonials/", "/free-introductory-call/", "/services/nutrition-assessment/", "/services/follow-up-sessions/"];
+  for (const path of paths) {
+    const html = await readFile(new URL(`dist/client${path}index.html`, templateRoot), "utf8");
+    const header = html.match(/<header class="site-header">[\s\S]*?<\/header>/)?.[0] ?? "";
+    const badge = header.match(/<a class="header-reviews" href="([^"]+)"[^>]*>[\s\S]*?<\/a>/);
+    assert.ok(badge, path);
+    assert.equal(new URL(badge[1], `https://www.amyjaffenutrition.com${path}`).href,
+      "https://www.amyjaffenutrition.com/testimonials/#google-reviews");
+    assert.match(badge[0], /aria-label="Read Google Reviews, 5 out of 5 stars"/);
+    assert.equal((badge[0].match(/<svg /g) ?? []).length, 5);
+    assert.match(badge[0], /<strong>5\.0<\/strong>/);
+    assert.equal((header.match(/>Testimonials<\/a>/g) ?? []).length, 2);
+    if (path === "/testimonials/") {
+      assert.match(html, /<section class="google-reviews-section" id="google-reviews"/);
+    }
+  }
+});
+
 test("server-renders the Amy Jaffe Nutrition homepage", async () => {
   const response = await render();
   assert.equal(response.status, 200);

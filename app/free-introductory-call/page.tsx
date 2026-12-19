@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import SiteFooter from "../components/SiteFooter";
+import SiteHeader from "../components/SiteHeader";
 
 export const metadata: Metadata = {
   title: "Free Introductory Call | Amy Jaffe Nutrition",
@@ -15,48 +16,10 @@ export const metadata: Metadata = {
   },
 };
 
-const socialLinks = [
-  { name: "Instagram", href: "https://www.instagram.com/stickynotesnutritiontherapist/", icon: "../images/social-instagram.svg" },
-  { name: "Facebook", href: "https://www.facebook.com/nutritionstickynotesAmyJaffe", icon: "../images/social-facebook.svg" },
-  { name: "LinkedIn", href: "https://www.linkedin.com/in/amysjaffe/", icon: "../images/social-linkedin.svg" },
-];
-
 export default function FreeIntroductoryCallPage() {
   return (
     <main className="assessment-page consultation-page">
-      <header className="site-header">
-        <a className="brand" href="../#home" aria-label="Amy Jaffe Nutrition home">
-          <span className="brand-mark" aria-hidden="true"><i /><i /><i /><i /><i /></span>
-          <span><strong>Amy Jaffe</strong><small>Nutrition</small></span>
-        </a>
-
-        <nav className="desktop-nav" aria-label="Primary navigation">
-          <a href="../#about">About</a>
-          <a href="../#services">Services</a>
-          <a href="../testimonials/">Testimonials</a>
-          <div className="header-social-links" aria-label="Social media">
-            {socialLinks.map((social) => (
-              <a href={social.href} target="_blank" rel="noreferrer" aria-label={social.name} key={social.name}><img src={social.icon} alt="" /></a>
-            ))}
-          </div>
-        </nav>
-
-        <a className="header-cta" href="#request">Request a call <span aria-hidden="true">↗</span></a>
-
-        <details className="mobile-menu">
-          <summary aria-label="Open navigation"><span /><span /></summary>
-          <nav aria-label="Mobile navigation">
-            <a href="../#about">About</a><a href="../#services">Services</a>
-            <a href="../testimonials/">Testimonials</a>
-            <a href="#request">Request a call</a>
-            <div className="mobile-social-links" aria-label="Social media">
-              {socialLinks.map((social) => (
-                <a href={social.href} target="_blank" rel="noreferrer" aria-label={social.name} key={social.name}><img src={social.icon} alt="" /></a>
-              ))}
-            </div>
-          </nav>
-        </details>
-      </header>
+      <SiteHeader pathPrefix="../" page="intro" />
 
       <section className="assessment-detail-hero consultation-detail-hero">
         <div className="assessment-detail-hero-content">

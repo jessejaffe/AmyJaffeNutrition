@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import SiteFooter from "../../components/SiteFooter";
+import SiteHeader from "../../components/SiteHeader";
 
 export const metadata: Metadata = {
   title: "Nutrition Counseling Follow-Up Sessions | Amy Jaffe Nutrition",
@@ -14,12 +15,6 @@ export const metadata: Metadata = {
     images: [{ url: "/og.png", width: 1200, height: 630, alt: "Amy Jaffe Nutrition - A healthier relationship with food" }],
   },
 };
-
-const socialLinks = [
-  { name: "Instagram", href: "https://www.instagram.com/stickynotesnutritiontherapist/", icon: "../../images/social-instagram.svg" },
-  { name: "Facebook", href: "https://www.facebook.com/nutritionstickynotesAmyJaffe", icon: "../../images/social-facebook.svg" },
-  { name: "LinkedIn", href: "https://www.linkedin.com/in/amysjaffe/", icon: "../../images/social-linkedin.svg" },
-];
 
 const sessionOptions = [
   {
@@ -47,39 +42,7 @@ const sessionOptions = [
 export default function FollowUpSessionsPage() {
   return (
     <main className="assessment-page follow-up-page">
-      <header className="site-header">
-        <a className="brand" href="../../#home" aria-label="Amy Jaffe Nutrition home">
-          <span className="brand-mark" aria-hidden="true"><i /><i /><i /><i /><i /></span>
-          <span><strong>Amy Jaffe</strong><small>Nutrition</small></span>
-        </a>
-
-        <nav className="desktop-nav" aria-label="Primary navigation">
-          <a href="../../#about">About</a>
-          <a href="../../#services" aria-current="page">Services</a>
-          <a href="../../testimonials/">Testimonials</a>
-          <div className="header-social-links" aria-label="Social media">
-            {socialLinks.map((social) => (
-              <a href={social.href} target="_blank" rel="noreferrer" aria-label={social.name} key={social.name}><img src={social.icon} alt="" /></a>
-            ))}
-          </div>
-        </nav>
-
-        <a className="header-cta" href="../../#contact">Let&apos;s talk <span aria-hidden="true">↗</span></a>
-
-        <details className="mobile-menu">
-          <summary aria-label="Open navigation"><span /><span /></summary>
-          <nav aria-label="Mobile navigation">
-            <a href="../../#about">About</a><a href="../../#services" aria-current="page">Services</a>
-            <a href="../../testimonials/">Testimonials</a>
-            <a href="../../#contact">Contact</a>
-            <div className="mobile-social-links" aria-label="Social media">
-              {socialLinks.map((social) => (
-                <a href={social.href} target="_blank" rel="noreferrer" aria-label={social.name} key={social.name}><img src={social.icon} alt="" /></a>
-              ))}
-            </div>
-          </nav>
-        </details>
-      </header>
+      <SiteHeader pathPrefix="../../" page="services" />
 
       <section className="assessment-detail-hero follow-up-detail-hero">
         <div className="assessment-detail-hero-content">
